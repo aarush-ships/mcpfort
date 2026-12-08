@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="112" height="112" alt="MCP Fort logo"></p>
+
 <h1 align="center">MCP Fort <code>mcpfort</code></h1>
 
 <p align="center"><strong>A local security proxy and encrypted key vault for MCP servers. It blocks tool rug-pulls and keeps API keys out of your config files.</strong></p>

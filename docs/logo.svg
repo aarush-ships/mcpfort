@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="MCP Fort Logo">
+  <rect width="512" height="512" rx="96" fill="#FFFFFF"/>
+  <path d="M116 116 H184 V156 H224 V116 H256 V416 C172 384 116 320 116 236 Z" fill="#1D4ED8"/>
+  <path d="M396 116 H328 V156 H288 V116 H256 V416 C340 384 396 320 396 236 Z" fill="#111315"/>
+  <path d="M156 176 L256 144 L356 176 V238 C356 300 314 348 256 372 C198 348 156 300 156 238 Z" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linejoin="miter"/>
+  <circle cx="256" cy="236" r="28" fill="#FFFFFF"/>
+  <path d="M242 254 L232 312 H280 L270 254 Z" fill="#FFFFFF"/>
+</svg>
