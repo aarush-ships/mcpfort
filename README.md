@@ -12,7 +12,6 @@
   <a href="#local-dashboard"><img alt="Localhost only" src="https://img.shields.io/badge/localhost-127.0.0.1%20only-1D4ED8?style=flat-square"></a>
   <a href="#install"><img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-1D4ED8?style=flat-square"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-1D4ED8?style=flat-square"></a>
-  <a href="https://github.com/aarush-ships/mcpfort/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/aarush-ships/mcpfort?color=1D4ED8&style=flat-square"></a>
 </p>
 
 <p align="center"><a href="#live-screenshots">Screenshots</a> · <a href="#see-what-it-actually-does-60-second-demo">Quick demo</a> · <a href="#install">Install</a> · <a href="#everyday-commands">Commands</a> · <a href="SECURITY.md">Security</a></p>
