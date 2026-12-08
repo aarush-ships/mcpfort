@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   publish:
+    if: vars.PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     steps:
