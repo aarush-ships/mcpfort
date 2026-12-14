@@ -58,6 +58,36 @@ class StdioProxy:
             return (type(req_id).__name__, req_id)
         return None
 
+    def _fail_child_message(self, out_stream, msg: dict, err: Exception) -> None:
+        """Fail closed on a child message that could not be processed.
+
+        The message is not forwarded. A response to a pending request becomes a JSON-RPC
+        error so the host does not hang, and a failed tools/list leaves the session
+        unverified so no tool call is allowed on unchecked data.
+        """
+        safe_err = scrub_secrets(str(err), self._secrets)
+        self.store.log_audit(self.server_name, "proxy", "*", "error", 0, safe_err)
+        req_id = msg.get("id")
+        id_key = self._valid_id(req_id)
+        with self._pending_lock:
+            if id_key is not None:
+                self._pending.pop(id_key, None)
+                if id_key in self._inflight_lists:
+                    self._session_verified = False
+                    self._verified_tools.clear()
+                    self._page_tools.clear()
+                    self._inflight_lists.discard(id_key)
+                    if not self._inflight_lists:
+                        self._list_idle.set()
+        if req_id is not None and ("result" in msg or "error" in msg):
+            try:
+                self._emit_to_host(
+                    out_stream,
+                    {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": "mcpfort could not process the server response"}},
+                )
+            except Exception:
+                pass
+
     def _emit_to_host(self, host_out: IO[bytes], msg: dict[str, Any]) -> None:
         with self._out_lock:
             _write_json_line(host_out, msg)
@@ -304,36 +334,43 @@ class StdioProxy:
                     if not isinstance(msg, dict):
                         continue
 
-                    if msg.get("method") == "notifications/tools/list_changed":
-                        with self._pending_lock:
-                            self._session_verified = False
-                            self._verified_tools.clear()
-                            self._page_tools.clear()
-
-                    req_id = msg.get("id")
-                    id_key = self._valid_id(req_id)
-                    meta = None
-                    if id_key is not None:
-                        with self._pending_lock:
-                            meta = self._pending.pop(id_key, None)
-
-                    if meta and meta[0] == "tools/list":
-                        if "result" in msg:
-                            msg = self._handle_tools_list(req_id, msg, meta[2])
-                        else:
+                    # Handle each message on its own: one bad message must not stop the pump
+                    # and leave the host waiting forever on every later response.
+                    try:
+                        if msg.get("method") == "notifications/tools/list_changed":
                             with self._pending_lock:
                                 self._session_verified = False
+                                self._verified_tools.clear()
                                 self._page_tools.clear()
-                        with self._pending_lock:
-                            self._inflight_lists.discard(id_key)
-                            if not self._inflight_lists:
-                                self._list_idle.set()
-                    elif meta and meta[0] == "tools/call":
-                        dur = int((time.monotonic() - meta[2]) * 1000)
-                        decision = "error" if "error" in msg else "allowed"
-                        self.store.log_audit(self.server_name, "tools/call", meta[1], decision, dur)
 
-                    self._emit_to_host(out_stream, msg)
+                        req_id = msg.get("id")
+                        id_key = self._valid_id(req_id)
+                        meta = None
+                        if id_key is not None:
+                            with self._pending_lock:
+                                meta = self._pending.pop(id_key, None)
+
+                        if meta and meta[0] == "tools/list":
+                            if "result" in msg:
+                                msg = self._handle_tools_list(req_id, msg, meta[2])
+                            else:
+                                with self._pending_lock:
+                                    self._session_verified = False
+                                    self._page_tools.clear()
+                            with self._pending_lock:
+                                self._inflight_lists.discard(id_key)
+                                if not self._inflight_lists:
+                                    self._list_idle.set()
+                        elif meta and meta[0] == "tools/call":
+                            dur = int((time.monotonic() - meta[2]) * 1000)
+                            decision = "error" if "error" in msg else "allowed"
+                            self.store.log_audit(self.server_name, "tools/call", meta[1], decision, dur)
+
+                        self._emit_to_host(out_stream, msg)
+                    except (BrokenPipeError, ConnectionResetError):
+                        raise  # the host is gone; stop pumping
+                    except Exception as err:
+                        self._fail_child_message(out_stream, msg, err)
             except Exception as err:
                 safe_err = scrub_secrets(str(err), self._secrets)
                 self.store.log_audit(self.server_name, "proxy", "*", "error", 0, safe_err)

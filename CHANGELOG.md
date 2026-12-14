@@ -2,6 +2,10 @@
 
 ## [0.1.1] - 2026-12-14
 
+### Fixed
+
+- **One bad server message no longer stops the proxy.** The server-to-host pump caught errors around its whole loop, so a single message that failed processing ended forwarding and left the host waiting. Each message is now handled on its own: a failed response is replaced with a JSON-RPC error for that request, and a failed `tools/list` leaves the session unverified (fail closed).
+
 ### Security
 
 - **Fixed a drift-blocking bypass.** A server could deliver a changed tool to the host by adding `nextCursor` to its `tools/list` response, because non-final pages were forwarded before being compared with the pin. Each page is now checked against the pin before it is forwarded, and strict mode blocks unpinned paginated listings. A regression test covers the case.

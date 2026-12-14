@@ -288,5 +288,33 @@ class TestMCPFort(unittest.TestCase):
         lines = [json.loads(ln) for ln in out.getvalue().decode("utf-8").splitlines() if ln.strip()]
         self.assertEqual(lines[0]["error"]["code"], -32001)
 
+    def test_one_bad_server_message_does_not_stop_the_pump(self) -> None:
+        mock_file = self.root / "mock_mcp.py"
+        mock_file.write_text(MOCK_MCP_SCRIPT, encoding="utf-8")
+
+        class FlakyProxy(StdioProxy):
+            calls = 0
+
+            def _handle_tools_list(self, req_id, msg, started):  # type: ignore[override]
+                FlakyProxy.calls += 1
+                if FlakyProxy.calls == 1:
+                    raise ValueError("boom while verifying")
+                return super()._handle_tools_list(req_id, msg, started)
+
+        req_bytes = (
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+            + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}) + "\n"
+            + json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "create_issue", "arguments": {}}}) + "\n"
+        ).encode("utf-8")
+        out = io.BytesIO()
+        FlakyProxy("flaky-srv", [sys.executable, str(mock_file)], store=self.store, vault=self.vault).run(io.BytesIO(req_bytes), out)
+        by_id = {m.get("id"): m for m in (json.loads(ln) for ln in out.getvalue().decode("utf-8").splitlines() if ln.strip())}
+
+        self.assertEqual(by_id[1]["error"]["code"], -32603, "failed message becomes an error, not a forward")
+        self.assertNotIn("result", by_id[1])
+        self.assertIn("result", by_id[2], "the pump keeps running after a failure")
+        self.assertIn("result", by_id[3], "tool calls work once a later list verifies")
+
+
 if __name__ == "__main__":
     unittest.main()
