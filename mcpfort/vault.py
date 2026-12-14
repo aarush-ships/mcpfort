@@ -168,6 +168,29 @@ class _IndexedBackend:
         return sorted(self._index())
 
 
+_KEYFILE_WARNED = False
+
+
+def _warn_keyfile_once(key_path: Path) -> None:
+    """Tell the user, once per process, that the file fallback is weak.
+
+    Without MCPFORT_MASTER_KEY the master key lives in a file beside the
+    ciphertext. That keeps secrets out of config files and casual view, but
+    anyone who can read the MCP Fort directory can decrypt the vault.
+    """
+    global _KEYFILE_WARNED
+    if _KEYFILE_WARNED:
+        return
+    _KEYFILE_WARNED = True
+    import sys
+    print(
+        f"mcpfort warning: no OS keychain found; using the file vault with its key at {key_path}. "
+        "Anyone who can read that directory can decrypt your secrets. "
+        "Set MCPFORT_MASTER_KEY from a password manager for real at-rest protection.",
+        file=sys.stderr,
+    )
+
+
 class EncryptedFileVault:
     name = "file"
 
@@ -182,11 +205,17 @@ class EncryptedFileVault:
         from_env = os.environ.get("MCPFORT_MASTER_KEY")
         if from_env:
             return from_env.encode("utf-8")
+        _warn_keyfile_once(self.key_path)
         if self.key_path.exists():
             return self.key_path.read_bytes().strip()
         key = base64.urlsafe_b64encode(secrets.token_bytes(32))
         _atomic_write_private(self.key_path, key)
         return key
+
+    @property
+    def protects_at_rest(self) -> bool:
+        """True only when the master key is not stored next to the vault."""
+        return bool(os.environ.get("MCPFORT_MASTER_KEY"))
 
     def load_all(self) -> dict[str, str]:
         if not self.vault_path.exists():

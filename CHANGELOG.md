@@ -1,7 +1,15 @@
 # Changelog
 
+## [0.1.1] - 2026-12-14
+
+### Security
+
+- **Fixed a drift-blocking bypass.** A server could deliver a changed tool to the host by adding `nextCursor` to its `tools/list` response, because non-final pages were forwarded before being compared with the pin. Each page is now checked against the pin before it is forwarded, and strict mode blocks unpinned paginated listings. A regression test covers the case.
+- The file vault now warns when its key is stored beside the ciphertext. `SECURITY.md` documents the threat model and what each vault backend protects against.
+
 ## [0.1.0] - 2026-12-08
 
 First public release of MCP Fort.
 
+[0.1.1]: https://github.com/aarush-ships/mcpfort/compare/v0.1.0...main
 [0.1.0]: https://github.com/aarush-ships/mcpfort/releases/tag/v0.1.0

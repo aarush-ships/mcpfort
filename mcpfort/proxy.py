@@ -62,6 +62,62 @@ class StdioProxy:
         with self._out_lock:
             _write_json_line(host_out, msg)
 
+    def _block_partial(self, req_id: Any, dur: int, decision: str, detail: str, message: str) -> dict[str, Any]:
+        with self._pending_lock:
+            self._blocked = True
+            self._session_verified = False
+            self._page_tools.clear()
+        self.store.log_audit(self.server_name, "tools/list", "*", decision, dur, detail)
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32001, "message": message}}
+
+    def _check_partial_page(self, req_id: Any, dur: int) -> dict[str, Any] | None:
+        """Verify a non-final tools/list page before it reaches the host.
+
+        Every page is checked against the pin as it arrives. Waiting for the
+        last page would let a server deliver poisoned tools on earlier pages
+        simply by adding a nextCursor. Returns an error response to send
+        instead of the page, or None when the page may be forwarded.
+        """
+        seen = list(self._page_tools)
+        try:
+            partial = hash_manifest(seen)
+        except ValueError as err:
+            return self._block_partial(req_id, dur, "blocked_invalid", str(err), f"mcpfort rejected manifest: {err}")
+
+        existing = self.store.get_pin(self.server_name)
+        if existing is None:
+            if self.strict:
+                return self._block_partial(
+                    req_id, dur, "blocked_unpinned", "strict mode requires pre-pin",
+                    f"mcpfort strict mode: server '{self.server_name}' is not pinned",
+                )
+            return None  # first use: the full manifest is pinned on the last page
+        if existing["status"] == "quarantined" and not self.allow_drift:
+            return self._block_partial(
+                req_id, dur, "blocked_quarantined", "server is quarantined",
+                f"mcpfort: server '{self.server_name}' is quarantined; approve pin to resume",
+            )
+        if self.allow_drift:
+            return None
+
+        pinned_hashes = existing["manifest"].get("tool_hashes", {})
+        if all(pinned_hashes.get(name) == h for name, h in partial["tool_hashes"].items()):
+            return None
+
+        # Build the best current view available so far: pinned tools, overlaid
+        # with every tool seen on the pages received in this listing.
+        pinned_tools = existing["manifest"].get("tools", {})
+        merged = dict(pinned_tools)
+        merged.update(partial["tools"])
+        current = hash_manifest(list(merged.values()))
+        diff = diff_manifests(existing["manifest"], current)
+        alert_id = self.store.record_alert(self.server_name, diff, current)
+        summary = format_diff_summary(diff)
+        return self._block_partial(
+            req_id, dur, "drift_blocked", f"paginated: {summary}",
+            f"mcpfort blocked schema drift on '{self.server_name}' (alert #{alert_id}): {summary}",
+        )
+
     def _handle_tools_list(self, req_id: Any, msg: dict[str, Any], started: float) -> dict[str, Any]:
         dur = int((time.monotonic() - started) * 1000)
         result = msg.get("result")
@@ -86,6 +142,9 @@ class StdioProxy:
         page_names = [t["name"] for t in page_canonical]
         self._page_tools.extend(page_canonical)
         if result.get("nextCursor"):
+            blocked = self._check_partial_page(req_id, dur)
+            if blocked is not None:
+                return blocked
             msg["result"]["tools"] = page_canonical
             return msg
 
