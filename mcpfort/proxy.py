@@ -282,6 +282,7 @@ class StdioProxy:
         self,
         host_in: IO[bytes] | None = None,
         host_out: IO[bytes] | None = None,
+        host_err: IO[bytes] | None = None,
     ) -> int:
         if not self.command:
             raise ValueError("missing wrapped command")
@@ -306,7 +307,9 @@ class StdioProxy:
                 [cmd0, *self.command[1:]],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=sys.stderr.buffer,
+                # Never hand the child our stderr directly: a server that logs its env or
+                # config would print vault:// secrets in clear. Pump and scrub instead.
+                stderr=subprocess.PIPE,
                 env=child_env,
             )
         except OSError as err:
@@ -315,8 +318,34 @@ class StdioProxy:
             print(f"mcpfort error: failed to start '{self.command[0]}': {safe_err}", file=sys.stderr)
             return 127
 
-        if proc.stdin is None or proc.stdout is None:
+        if proc.stdin is None or proc.stdout is None or proc.stderr is None:
             raise RuntimeError("failed to attach stdio pipes")
+
+        err_stream = host_err if host_err is not None else getattr(sys.stderr, "buffer", None)
+        secrets_snapshot = list(self._secrets)
+
+        def pump_child_stderr() -> None:
+            try:
+                for raw_line in iter(proc.stderr.readline, b""):
+                    text = raw_line.decode("utf-8", errors="surrogateescape")
+                    safe = scrub_secrets(text, secrets_snapshot).encode("utf-8", errors="surrogateescape")
+                    if err_stream is None:
+                        continue
+                    try:
+                        err_stream.write(safe)
+                        err_stream.flush()
+                    except (OSError, ValueError):
+                        pass
+            except (OSError, ValueError):
+                pass
+            finally:
+                try:
+                    proc.stderr.close()
+                except OSError:
+                    pass
+
+        err_reader = threading.Thread(target=pump_child_stderr, daemon=True)
+        err_reader.start()
 
         in_stream = host_in or sys.stdin.buffer
         out_stream = host_out or sys.stdout.buffer
@@ -468,5 +497,6 @@ class StdioProxy:
                     proc.wait(timeout=3.0)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+            err_reader.join(timeout=3.0)
 
         return int(proc.returncode or 0)
