@@ -131,7 +131,7 @@ python3 -m unittest discover -s tests -v
 ## Local Dashboard
 
 - Binds strictly to `127.0.0.1` (or `::1`) — never exposed to your network.
-- Protected by a random per-launch session token (`X-MCPFort-Token`), strict `Host`/`Origin` checks, and CSRF guards on every write route.
+- Protected by a random per-launch session token (`X-MCPFort-Token`), strict `Host`/`Origin` checks (the `Host` header must name the exact bound port), a nonce-based `Content-Security-Policy`, and CSRF guards on every write route. Wrapped servers' stderr is piped through the secret scrubber, so a server that logs its environment cannot print vault secrets in clear.
 - Press `?` inside the UI anytime to see keyboard shortcuts (`1-3` switch tabs, `j`/`k` cycle servers, `/` search audit log, `l` toggle read-only lock).
 
 ---

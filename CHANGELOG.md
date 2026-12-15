@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Security
+
+- **Wrapped server stderr is scrubbed.** The child's stderr used to be inherited directly, so a server that logged its environment printed resolved `vault://` secrets in clear. stderr is now piped and pumped line by line through `scrub_secrets()` on a daemon thread before reaching mcpfort's stderr.
+- **UI sends a strict `Content-Security-Policy`.** `default-src 'none'`, and the inline script and style run only with a per-response nonce. `frame-ancestors 'none'`, `base-uri 'none'` and `form-action 'none'` are set as well.
+- **`Host` must carry the exact bound port.** A portless `Host` (what a DNS-rebinding page on port 80 sends) is now rejected with 403.
+
 ## [0.1.1] - 2026-12-14
 
 ### Fixed
