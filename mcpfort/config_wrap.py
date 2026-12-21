@@ -9,8 +9,13 @@ from typing import Any
 
 from mcpfort.vault import EXACT_REF_RE, LEGACY_PREFIX, VAULT_PREFIX, Vault
 
+# Match secret-ish words only as whole name segments (split on "_", "-", ".",
+# digits or the edges), so PATH, NODE_PATH, PYTHONPATH and API_BASE_URL are not
+# treated as secrets. Compound suffixes like APIKEY, authToken or DBPASSWORD
+# are still caught.
 SECRET_KEY_RE = re.compile(
-    r"(TOKEN|SECRET|KEY|PASSWORD|PASSWD|AUTH|CREDENTIAL|PAT|DATABASE_URL|DSN|API)",
+    r"(?<![A-Za-z])(?:TOKEN|SECRET|KEY|PASSWORD|PASSWD|PWD|AUTH|CREDENTIALS?|PAT|DSN|DATABASE_URL)S?(?![A-Za-z])"
+    r"|(?:TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|CREDENTIALS?)S?(?![A-Za-z])",
     re.IGNORECASE,
 )
 SECRET_VAL_RE = re.compile(
